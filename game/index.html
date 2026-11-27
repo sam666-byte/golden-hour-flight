@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden Hour Flight — fly the Meridian Isles</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1a2233;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #f7f4ef; }
+  #game { position: fixed; inset: 0; }
+  #game canvas { display: block; }
+
+  .panel { background: rgba(10, 14, 22, 0.62); border: 1px solid rgba(255, 215, 106, 0.35);
+    border-radius: 10px; backdrop-filter: blur(3px); }
+  .label { font-size: 11px; letter-spacing: 2px; color: #ffd76a; opacity: 0.9; }
+  .value { font-size: 30px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 11px; color: #cfd6e4; margin-left: 3px; }
+
+  /* Top-left flight instruments */
+  #instruments { position: fixed; top: 14px; left: 14px; display: flex; gap: 10px; z-index: 5; }
+  #instruments .panel { padding: 8px 14px 9px; min-width: 96px; text-align: center; }
+  #compass-strip { display: block; margin: 6px auto 0; border-radius: 4px; }
+
+  /* Top-right score */
+  #scorebox { position: fixed; top: 14px; right: 14px; z-index: 5; text-align: right; }
+  #scorebox .panel { padding: 8px 16px 9px; }
+  #scorebox .row { display: flex; gap: 18px; justify-content: flex-end; margin-top: 2px; }
+  #scorebox .small { font-size: 14px; font-weight: 600; }
+  #scorebox .small span { color: #ffd76a; }
+
+  /* Bottom-left: horizon + throttle + fuel */
+  #lower-left { position: fixed; left: 14px; bottom: 14px; display: flex; gap: 10px; z-index: 5; align-items: flex-end; }
+  #horizon { border-radius: 50%; border: 2px solid rgba(255, 215, 106, 0.5); background: rgba(10,14,22,0.55); }
+  #bars { display: flex; flex-direction: column; gap: 8px; }
+  #bars .panel { padding: 7px 12px; width: 210px; }
+  .bar { height: 9px; background: rgba(255,255,255,0.14); border-radius: 5px; margin-top: 4px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 5px; background: linear-gradient(90deg, #ffb84d, #ffd76a); transition: width 0.12s linear; }
+  #fuel-fill { background: linear-gradient(90deg, #37b6a0, #7fe0c3); }
+  #fuel-fill.low { background: linear-gradient(90deg, #e05252, #ff8a5c); }
+
+  /* Bottom-right hints */
+  #hints { position: fixed; right: 14px; bottom: 14px; z-index: 5; text-align: right;
+    font-size: 12px; color: rgba(247, 244, 239, 0.75); line-height: 1.7;
+    background: rgba(10, 14, 22, 0.45); padding: 8px 12px; border-radius: 8px; }
+  #hints b { color: #ffd76a; }
+
+  /* Warnings */
+  #warnings { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 6;
+    display: flex; gap: 10px; }
+  .warn { display: none; padding: 7px 16px; border-radius: 8px; font-weight: 800; letter-spacing: 2px;
+    font-size: 15px; background: rgba(180, 30, 30, 0.85); border: 1px solid #ff8a5c; }
+  .warn.on { display: block; animation: blink 0.7s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.45; } }
+
+  /* Centre message */
+  #hud-message { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); z-index: 6;
+    font-size: 21px; font-weight: 700; color: #ffe9a8; text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    opacity: 0; transition: opacity 0.25s; pointer-events: none; text-align: center; }
+  #hud-message.show { opacity: 1; }
+
+  /* Next-ring pointer */
+  #ring-pointer { position: fixed; left: 50%; top: 58%; z-index: 4; display: none;
+    text-align: center; pointer-events: none; }
+  #ring-pointer .arrow { font-size: 34px; color: #ffe9a8; text-shadow: 0 2px 8px rgba(0,0,0,0.9); line-height: 1; }
+  #ring-pointer-dist { font-size: 13px; font-weight: 700; color: #ffe9a8; text-shadow: 0 1px 6px rgba(0,0,0,0.9); }
+
+  /* Crosshair */
+  #crosshair { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3;
+    width: 26px; height: 26px; pointer-events: none; opacity: 0.85; }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255, 233, 168, 0.9); }
+  #crosshair::before { left: 12px; top: 0; width: 2px; height: 26px; }
+  #crosshair::after { top: 12px; left: 0; height: 2px; width: 26px; }
+
+  /* Cockpit dashboard strip (cockpit view only) */
+  #cockpit-panel { position: fixed; left: 0; right: 0; bottom: 0; height: 118px; z-index: 4;
+    display: none; pointer-events: none;
+    background: linear-gradient(to top, rgba(12, 10, 14, 0.92) 55%, rgba(12, 10, 14, 0));
+    align-items: flex-end; justify-content: center; gap: 26px; padding-bottom: 10px; }
+  #cockpit-panel.on { display: flex; }
+  #cockpit-panel .gauge { text-align: center; }
+  #cockpit-panel .gauge .value { font-size: 24px; }
+
+  /* Overlays */
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: radial-gradient(ellipse at center, rgba(10, 14, 26, 0.42) 0%, rgba(10, 14, 26, 0.78) 100%); }
+  .overlay.hidden { display: none; }
+  .overlay h1 { font-size: 52px; letter-spacing: 6px; color: #ffd76a;
+    text-shadow: 0 3px 24px rgba(0,0,0,0.7); }
+  .overlay h2 { font-size: 19px; font-weight: 400; color: #ffe9c4; margin-top: 8px; letter-spacing: 1px; }
+  .overlay p { max-width: 560px; margin-top: 18px; font-size: 15px; line-height: 1.75; color: #e8e2d4; }
+  .overlay p b { color: #ffd76a; }
+  .big-btn { margin-top: 28px; font-size: 20px; font-weight: 800; letter-spacing: 2px;
+    color: #1a1408; background: linear-gradient(180deg, #ffe9a8, #ffb84d);
+    border: none; border-radius: 12px; padding: 15px 42px; cursor: pointer;
+    box-shadow: 0 6px 28px rgba(255, 184, 77, 0.45); }
+  .big-btn:hover { filter: brightness(1.08); }
+  .keys { margin-top: 22px; font-size: 13px; color: rgba(232, 226, 212, 0.85); line-height: 2; }
+  .keys b { color: #ffd76a; background: rgba(255,255,255,0.1); border-radius: 4px; padding: 1px 7px; }
+  #end-score { font-size: 19px; font-weight: 700; color: #ffd76a; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- Flight instruments -->
+<div id="instruments">
+  <div class="panel"><div class="label">SPEED</div><div class="value"><span id="hud-speed">089</span><span class="unit">KT</span></div></div>
+  <div class="panel"><div class="label">ALTITUDE</div><div class="value"><span id="hud-alt">0492</span><span class="unit">FT</span></div></div>
+  <div class="panel"><div class="label">HEADING</div><div class="value"><span id="hud-hdg">030</span><span class="unit">°</span></div>
+    <canvas id="compass-strip" width="360" height="40"></canvas></div>
+</div>
+
+<!-- Score -->
+<div id="scorebox">
+  <div class="panel">
+    <div class="label">SCORE</div>
+    <div class="value" id="hud-score">0</div>
+    <div class="row">
+      <div class="small">RINGS <span id="hud-rings">0/10</span></div>
+      <div class="small">TIME <span id="hud-time">00:00</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Horizon + throttle + fuel -->
+<div id="lower-left">
+  <canvas id="horizon" width="160" height="160"></canvas>
+  <div id="bars">
+    <div class="panel"><div class="label">THROTTLE <span id="throttle-val" style="float:right;color:#fff">70%</span></div>
+      <div class="bar"><div id="throttle-fill" style="width:70%"></div></div></div>
+    <div class="panel"><div class="label">FUEL <span id="fuel-val" style="float:right;color:#fff">100%</span></div>
+      <div class="bar"><div id="fuel-fill" style="width:100%"></div></div></div>
+  </div>
+</div>
+
+<div id="hints">
+  <b>W/S</b> pitch &nbsp; <b>←/→</b> bank &nbsp; <b>A/D</b> rudder<br>
+  <b>Shift/Ctrl</b> throttle &nbsp; <b>Mouse</b> steer<br>
+  <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>M</b> sound
+</div>
+
+<div id="warnings">
+  <div class="warn" id="warn-stall">STALL</div>
+  <div class="warn" id="warn-fuel">LOW FUEL</div>
+  <div class="warn" id="warn-bounds">TURN BACK</div>
+</div>
+
+<div id="hud-message"></div>
+<div id="ring-pointer"><div class="arrow">▲</div><div id="ring-pointer-dist"></div></div>
+<div id="crosshair"></div>
+
+<!-- Cockpit dashboard strip -->
+<div id="cockpit-panel">
+  <div class="gauge"><div class="label">SPEED</div><div class="value"><span id="hud-speed2">089</span> KT</div></div>
+  <div class="gauge"><div class="label">ALTITUDE</div><div class="value"><span id="hud-alt2">0492</span> FT</div></div>
+  <div class="gauge"><div class="label">HEADING</div><div class="value"><span id="hud-hdg2">030</span>°</div></div>
+</div>
+
+<!-- Menu -->
+<div class="overlay" id="menu">
+  <h1>GOLDEN HOUR FLIGHT</h1>
+  <h2>Fly the Meridian Isles at sunset</h2>
+  <p>Thread <b>10 golden rings</b> over the bay, the mountain gap and the lighthouse,
+    then set her down on the <b>runway</b> to refuel. Mind your speed — stall low and
+    the sea will take you. Every ring is <b>+100</b>, every landing <b>+250</b>,
+    a full course <b>+500</b>.</p>
+  <button class="big-btn" id="fly-btn">CLICK TO FLY</button>
+  <div class="keys">
+    <b>W / S</b> pitch &nbsp; <b>← / →</b> bank &nbsp; <b>A / D</b> rudder &nbsp; <b>Mouse</b> steer<br>
+    <b>Shift / Ctrl</b> throttle &nbsp; <b>C</b> cockpit view &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart
+  </div>
+</div>
+
+<!-- Crash / end -->
+<div class="overlay hidden" id="end">
+  <h1 id="end-title">CRASHED</h1>
+  <h2 id="end-sub"></h2>
+  <div id="end-score"></div>
+  <button class="big-btn" id="again-btn">FLY AGAIN</button>
+  <div class="keys">or press <b>R</b> to restart</div>
+</div>
+
+<!-- Pause -->
+<div class="overlay hidden" id="pause">
+  <h1>PAUSED</h1>
+  <h2>The isles wait for you.</h2>
+  <button class="big-btn" id="resume-btn">RESUME</button>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
